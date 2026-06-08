@@ -7,34 +7,26 @@
     <div class="auth-card">
         <h2>Login</h2>
         <?php if (!empty($errors['error_message'] ?? null)): ?>
-        <div class="field-error">
-            <?= ($errors['error_message'] ?? ''); ?>
-        </div>
+            <div class="field-error">
+                <?= ($errors['error_message'] ?? ''); ?>
+            </div>
         <?php endif; ?>
-        <form method="post" action="<?= BASE_URL ?>/Public/index.php?page=login" autocomplete="off">
-
-            <label for="username_or_email">Username or Email</label>
-            <input type="text" id="username_or_email" name="username_or_email" autocomplete="off"
-                class="<?= !empty($errors['username_or_email'] ?? null) ? 'input-error' : '' ?>"
-                value="<?= htmlspecialchars($usernameOrEmail ?? '') ?>">
-
-            <?php if (!empty($errors['username_or_email'] ?? null)): ?>
-            <div class="field-error">
-                <?= ($errors['username_or_email'] ?? ''); ?>
+        <form method="POST" action="">
+            <div class="form-group">
+                <label>Username or Email</label>
+                <input type="text" name="username_or_email" class="form-control" required>
             </div>
-            <?php endif; ?>
-
-            <label for="password">Password</label>
-            <input type="password" id="password" name="password" autocomplete="new-password"
-                class="<?= !empty($errors['password'] ?? null) ? 'input-error' : '' ?>">
-
-            <?php if (!empty($errors['password'] ?? null)): ?>
-            <div class="field-error">
-                <?= ($errors['password'] ?? ''); ?>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" name="password" class="form-control" required>
             </div>
-            <?php endif; ?>
+            <button type="submit" class="btn btn-primary">Login</button>
+        </form>
 
-            <button type="submit">Login</button>
+        <?php if (isset($errors['error_message'])): ?>
+            <div class="alert alert-danger mt-3"><?= htmlspecialchars($errors['error_message']) ?></div>
+        <?php endif; ?>
+
         </form>
 
         <p class="auth-link">

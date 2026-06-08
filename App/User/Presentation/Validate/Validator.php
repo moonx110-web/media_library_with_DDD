@@ -1,114 +1,62 @@
 <?php
 
 namespace App\User\Presentation\Validate;
+
 use App\Exception\ValidationException;
+
 class Validator
 {
-    private array $errors = [];
-
     public function validate(array $data, array $rules): bool
     {
-        foreach ($rules as $field => $fieldRules) {
+        $errors = [];
 
-            $value = trim($data[$field] ?? '');
+        foreach ($rules as $field => $ruleString) {
 
-            // REQUIRED
-            if (($fieldRules['required'] ?? false) && $value === '') {
-                $this->errors[$field] =
-                    ucfirst(str_replace('_', ' ', $field)) . ' is required.';
+            if (is_array($ruleString)) {
+                $ruleString = implode('|', $ruleString);
+            }
+
+            if (!is_string($ruleString)) {
                 continue;
             }
 
-            // STOP if already error exists
-            if (isset($this->errors[$field])) {
-                continue;
-            }
+            $rulesArray = explode('|', $ruleString);
 
-            // EMAIL
-            if (
-                ($fieldRules['email'] ?? false)
-                && $value !== ''
-                && !filter_var($value, FILTER_VALIDATE_EMAIL)
-            ) {
-                $this->errors[$field] = 'Invalid email format.';
-                continue;
-            }
+            // ✅ SAFE VALUE
+            $value = $data[$field] ?? '';
+            $value = is_string($value) ? $value : (string)$value;
 
+            foreach ($rulesArray as $rule) {
 
-
-              
-                    if (!empty($this->errors)) {
-
-            throw new ValidationException(
-                'Validation failed.',
-                $this->errors
-            );
-        }
-
-            // MIN LENGTH
-            if (
-                isset($fieldRules['min'])
-                && strlen($value) < $fieldRules['min']
-            ) {
-                $this->errors[$field] =
-                    ucfirst(str_replace('_', ' ', $field))
-                    . ' must be at least '
-                    . $fieldRules['min']
-                    . ' characters.';
-                continue;
-            }
-
-            // MAX LENGTH
-            if (
-                isset($fieldRules['max'])
-                && strlen($value) > $fieldRules['max']
-            ) {
-                $this->errors[$field] =
-                    ucfirst(str_replace('_', ' ', $field))
-                    . ' must not exceed '
-                    . $fieldRules['max']
-                    . ' characters.';
-                continue;
-            }
-
-            // MATCH FIELD
-            if (isset($fieldRules['match'])) {
-
-                $matchField = $fieldRules['match'];
-                $matchValue = $data[$matchField] ?? '';
-
-                if ($value !== $matchValue) {
-                    $this->errors[$field] =
-                        ucfirst(str_replace('_', ' ', $field))
-                        . ' does not match '
-                        . str_replace('_', ' ', $matchField)
-                        . '.';
-                    continue;
+                // REQUIRED
+                if ($rule === 'required') {
+                    if (trim($value) === '') {
+                        $errors[$field][] = "$field is required";
+                    }
                 }
-            }
 
-            // STRONG PASSWORD
-            if (($fieldRules['strong'] ?? false) && $value !== '') {
+                // EMAIL
+                if ($rule === 'email') {
+                    if ($value !== '' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
+                        $errors[$field][] = "$field must be valid email";
+                    }
+                }
 
-                $hasUppercase = preg_match('/[A-Z]/', $value);
-                $hasLowercase = preg_match('/[a-z]/', $value);
-                $hasNumber = preg_match('/[0-9]/', $value);
-                $hasSpecial = preg_match('/[\W]/', $value);
+                // MIN
+                if (str_starts_with($rule, 'min:')) {
+                    $min = (int) explode(':', $rule)[1];
 
-                if (!$hasUppercase || !$hasLowercase || !$hasNumber || !$hasSpecial) {
-                    $this->errors[$field] =
-                        ucfirst(str_replace('_', ' ', $field))
-                        . ' must contain uppercase, lowercase, number and special character.';
-                    continue;
+                    if (strlen($value) < $min) {
+                        $errors[$field][] = "$field must be at least $min characters";
+                    }
                 }
             }
         }
 
-        return empty($this->errors);
-    }
+        if (!empty($errors)) {
+            throw new \App\Exception\ValidationException(json_encode($errors));
+        }
 
-    public function errors(): array
-    {
-        return $this->errors;
+        return true;
     }
 }

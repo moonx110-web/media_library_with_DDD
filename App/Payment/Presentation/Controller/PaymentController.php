@@ -5,6 +5,8 @@ namespace App\Payment\Presentation\Controller;
 use App\Payment\Application\Service\PaymentService;
 use App\Payment\Application\DTO\PaymentRequestDTO;
 use App\Payment\Application\UseCase\UploadPaymentProof;
+use App\Notification\Infrastructure\Persistence\NotificationRepository;
+use App\Notification\Domain\Entity\Notification;
 
 class PaymentController
 {
@@ -39,7 +41,7 @@ class PaymentController
         $borrowId = $_GET['borrow_id'] ?? null;
 
         if (!$borrowId) {
-            die("Borrow ID missing");
+            die("Borrow ID is missing.");
         }
 
         $payment = $this->service->findByBorrowIdWithTitle((int)$borrowId);
@@ -62,7 +64,7 @@ class PaymentController
         $borrowId = $_GET['borrow_id'] ?? null;
 
         if (!$borrowId) {
-            die("Borrow ID missing");
+            die("Borrow ID is missing.");
         }
 
         $payment = $this->service->findByBorrowIdWithTitle((int)$borrowId);
@@ -106,48 +108,67 @@ class PaymentController
         }
 
         if (!isset($_FILES['proof']) || $_FILES['proof']['error'] !== UPLOAD_ERR_OK) {
-            die("No valid file uploaded");
+            die("No valid file uploaded.");
         }
 
         $borrowId = (int)($_POST['borrow_id'] ?? 0);
 
-        // ✅ safe upload folder
+        // Safe upload folder configuration
         $uploadDir = BASE_PATH . '/uploads/';
 
         if (!is_dir($uploadDir)) {
             mkdir($uploadDir, 0777, true);
-            }
-
-            // secure filename
-            $fileName = time() . '_' . basename($_FILES['proof']['name']);
-            $uploadPath = $uploadDir . $fileName;
-
-            if (!move_uploaded_file($_FILES['proof']['tmp_name'], $uploadPath)) {
-                die("Upload failed");
-            }
-
-            // ✅ UseCase layer (clean DDD)
-            $useCase = new UploadPaymentProof($this->service);
-            $useCase->execute($borrowId, $fileName);
-
-        header('Location: ?page=borrow-detail&id=' . urlencode($borrowId));
-        exit;
         }
 
- public function invoice()
-{
-    $paymentId = (int)($_GET['payment_id'] ?? 0);
+        // Secure filename formatting
+        $fileName = time() . '_' . basename($_FILES['proof']['name']);
+        $uploadPath = $uploadDir . $fileName;
 
-    if (!$paymentId) {
-        die("Payment ID missing");
+        if (!move_uploaded_file($_FILES['proof']['tmp_name'], $uploadPath)) {
+            die("File upload operation failed.");
+        }
+
+        // UseCase implementation layer (Clean DDD architecture alignment)
+        $useCase = new UploadPaymentProof($this->service);
+        $useCase->execute($borrowId, $fileName);
+
+        // ✅ FIXED: Use DDD Repository instead of old NotificationModel
+        try {
+            $db = \App\DB\Database::getConnection();
+            $notificationRepo = new NotificationRepository($db);
+
+            $currentUsername = $_SESSION['user']['username'] ?? 'User';
+            $currentUserId = (int)$_SESSION['user']['user_id'];
+            $adminUserId = 1; // Admin User ID - change this to your actual admin ID
+
+            // Create notification message
+            $msgText = "User '{$currentUsername}' has uploaded a payment transaction receipt for Borrow ID #{$borrowId}.";
+
+            // Create and save notification using DDD
+            $notification = Notification::create($currentUserId, $adminUserId, $msgText);
+            $notificationRepo->create($notification);
+        } catch (\Exception $e) {
+            error_log("Failed to create notification: " . $e->getMessage());
+        }
+
+        header('Location: ?page=borrow-detail&id=' . urlencode((string)$borrowId));
+        exit;
     }
 
-    $payment = $this->service->findInvoiceData($paymentId);
+    public function invoice()
+    {
+        $paymentId = (int)($_GET['payment_id'] ?? 0);
 
-    if (!$payment) {
-        die("Invoice not found");
+        if (!$paymentId) {
+            die("Payment ID is missing.");
+        }
+
+        $payment = $this->service->findInvoiceData($paymentId);
+
+        if (!$payment) {
+            die("Requested invoice records could not be found.");
+        }
+
+        require BASE_PATH . '/App/Payment/Presentation/View/invoice.php';
     }
-
-    require BASE_PATH . '/App/Payment/Presentation/View/invoice.php';
-}
 }

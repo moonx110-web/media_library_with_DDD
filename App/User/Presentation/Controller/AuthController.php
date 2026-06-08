@@ -10,66 +10,55 @@ use App\User\Presentation\Validate\Validator;
 class AuthController
 {
     private UserService $userService;
-    // private Validator $validator;
-    // private LoginRequest $loginRequest;
 
     public function __construct(UserService $userService)
     {
         $this->userService = $userService;
     }
-
-
     public function login(LoginRequest $loginRequest, Validator $validator): void
     {
-        $pageTitle = 'Login';
-        $section = 'login';
-        $hideSearch = true;
-
-        $usernameOrEmail = '';
         $errors = [];
-        $errorMessage = null;
-        $successMessage = null;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-            $usernameOrEmail = trim($_POST['username_or_email'] ?? '');
-            $password = $_POST['password'] ?? '';
+            $data = $loginRequest->all();
 
-            // validate
-            // $request = new LoginRequest();
-            // $validator = new Validator();
+            try {
+                $validator->validate($data, $loginRequest->rules());
 
-            $isValid = $validator->validate($_POST, $loginRequest->rules());
+                $userDTO = $this->userService->authenticate(
+                    $data['username_or_email'],
+                    $data['password']
+                );
 
-            if (!$isValid) {
-                $errors = $validator->errors();
+                // DEBUG: Check what we got
+                error_log("=== LOGIN DEBUG ===");
+                error_log("User ID: " . ($userDTO->id ?? 'null'));
+                error_log("Username: " . ($userDTO->username ?? 'null'));
+                error_log("Email: " . ($userDTO->email ?? 'null'));
+                error_log("Role: " . ($userDTO->role ?? 'null'));
 
-                require BASE_PATH . '/view/login.php';
-                return; // 🔥 IMPORTANT FIX
+                // Store in session
+                $_SESSION['user'] = $userDTO->toArray();
+
+                error_log("Session stored: " . print_r($_SESSION['user'], true));
+
+                $_SESSION['success_message'] = 'Login successful!';
+
+                // Redirect based on role
+                if ($userDTO->role === 'admin') {
+                    header('Location: ' . BASE_URL . '/Public/index.php?page=admin-dashboard');
+                } else {
+                    header('Location: ' . BASE_URL . '/Public/index.php?page=home');
+                }
+                exit;
+            } catch (\App\Exception\ValidationException $e) {
+                $errors = json_decode($e->getMessage(), true);
+                error_log("Validation Error: " . $e->getMessage());
+            } catch (\App\Exception\AuthenticationException $e) {
+                $errors['error_message'] = $e->getMessage();
+                error_log("Authentication Error: " . $e->getMessage());
             }
-
-            $user = $this->userService->authenticate($usernameOrEmail, $password);
-
-            if ($user === null) {
-                $errors['error_message'] = 'Invalid login credentials.';
-
-                require BASE_PATH . '/view/login.php';
-                return;
-            }
-            
-
-           $_SESSION['user'] = $user->toArray();
-$_SESSION['success_message'] = 'Login successful!';
-
-$isAdmin = ($_SESSION['user']['role'] ?? 'user') === 'admin';
-
-if ($isAdmin) {
-    header('Location: ' . BASE_URL . '/Public/index.php?page=admin-dashboard');
-    exit;
-}
-
-header('Location: ' . BASE_URL . '/Public/index.php?page=home');
-exit;
         }
 
         require BASE_PATH . '/view/login.php';
@@ -77,71 +66,46 @@ exit;
 
     public function register(RegisterUserRequest $request, Validator $validator): void
     {
-        $pageTitle = 'Register';
-        $section = 'register';
-        $hideSearch = true;
-
-        $username = '';
-        $email = '';
-        $successMessage = null;
         $errors = [];
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-            $username = trim($_POST['username'] ?? '');
-            $email = trim($_POST['email'] ?? '');
+            try {
+                // ✅ SAFE INPUT
+                $data = $request->all();
 
-            $isValid = $validator->validate(
-                $_POST,
-                $request->rules()
-            );
+                // ✅ VALIDATE
+                $validator->validate($data, $request->rules());
 
-            if (!$isValid) {
+                // ✅ REGISTER USER
+                $response = $this->userService->register($data);
 
-                $errors = $validator->errors();
-            } else {
-
-                $response = $this->userService->register([
-
-                    'username' => $username,
-
-                    'email' => $email,
-
-                    'password' => $_POST['password'] ?? '',
-
-                    'confirm_password' =>
-                    $_POST['confirm_password'] ?? ''
-                ]);
-
-                if ($response->success) {
-
-                    $successMessage =
-                        $response->message;
-
-                    $username = '';
-                    $email = '';
-                } else {
-
+                if (!$response->success) {
                     $errors = $response->data ?? [];
+                    require BASE_PATH . '/view/register.php';
+                    return;
                 }
+
+                $_SESSION['success_message'] = $response->message;
+
+                header('Location: ' . BASE_URL . '/Public/index.php?page=login');
+                exit;
+            } catch (\App\Exception\ValidationException $e) {
+                $errors = json_decode($e->getMessage(), true);
+            } catch (\Throwable $e) {
+                // 🔥 IMPORTANT: catch ALL errors (this prevents 500 blank page)
+                $errors['error'] = $e->getMessage();
             }
         }
 
         require BASE_PATH . '/view/register.php';
     }
-
     public function logout(): void
     {
         session_unset();
-
         session_destroy();
 
-        header(
-            'Location: '
-                . BASE_URL
-                . '/Public/index.php?page=index'
-        );
-
+        header('Location: ' . BASE_URL . '/Public/index.php?page=index');
         exit;
     }
 }

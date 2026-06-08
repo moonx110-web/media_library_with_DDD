@@ -18,87 +18,52 @@ class UserService
     {
         $this->repo = $repo;
     }
-
     public function authenticate(
         string $usernameOrEmail,
         string $password
     ): ?UserDTO {
+
         $user = $this->findUserByUsernameOrEmail($usernameOrEmail);
 
-        if (!$user) {
-            throw new NotFoundException("User not found", []);
-        }
-
         /**
-         * VERIFY PASSWORD
+         * SECURITY FIX:
+         * Do NOT reveal whether user exists or not
          */
-
         if (
-            !password_verify(
-                $password,
-                $user->getPassword()
-            )
+            !$user ||
+            !password_verify($password, $user->getPassword())
         ) {
-            throw new AuthenticationException("Invalid login credentials", []);
+            throw new AuthenticationException("Invalid credentials", []);
         }
 
         return UserMapper::toDTO($user);
     }
-
     public function register(array $data): ResponseDTO
     {
         $username = trim($data['username']);
-        $email = trim($data['email']);
+        $email    = trim($data['email']);
         $password = $data['password'];
+        $role     = $data['role'] ?? 'user'; // Add role support
 
-        $validationResponse = $this->validateUniqueUser(
-            $username,
-            $email
-        );
-
-        if (!$validationResponse->success) {
-            return $validationResponse;
+        // check duplicate
+        if ($this->repo->findByUsername($username)) {
+            return new ResponseDTO(false, 'Username already exists', ['username' => 'taken']);
         }
 
+        if ($this->repo->findByEmail($email)) {
+            return new ResponseDTO(false, 'Email already exists', ['email' => 'taken']);
+        }
 
-
-        /**
-         * CREATE USER
-         */
-
-        $userId = $this->repo->create([
-
+        // create user with role
+        $this->repo->create([
             'username' => $username,
-
-            'email' => $email,
-
-            'password' => password_hash(
-                $password,
-                PASSWORD_DEFAULT
-            )
+            'email'    => $email,
+            'password' => password_hash($password, PASSWORD_DEFAULT),
+            'role'     => $role  // Add role here
         ]);
 
-        /**
-         * FETCH CREATED USER
-         */
-
-        $user = $this->repo->read((int) $userId);
-
-        if (!$user instanceof User) {
-            return new ResponseDTO(
-                false,
-                'Registration failed.',
-                ['user' => 'Unable to load the created user.']
-            );
-        }
-
-        return new ResponseDTO(
-            true,
-            'Registration successful.',
-            UserMapper::toDTO($user)
-        );
+        return new ResponseDTO(true, 'Registration successful');
     }
-
     public function getByUsernameOrEmail(
         string $usernameOrEmail
     ): ?UserDTO {
@@ -137,7 +102,8 @@ class UserService
         );
     }
 
-    private function findUserByUsernameOrEmail( string $usernameOrEmail ): ?User {
+    private function findUserByUsernameOrEmail(string $usernameOrEmail): ?User
+    {
 
         $user = $this->repo
             ->findByUsername($usernameOrEmail);
